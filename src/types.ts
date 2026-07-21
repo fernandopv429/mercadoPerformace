@@ -1,3 +1,9 @@
+export interface Category {
+  id: number;
+  nome: string;
+  created_at?: string;
+}
+
 export interface Product {
   id: number;
   titulo: string;

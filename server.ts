@@ -13,6 +13,12 @@ async function initDB() {
   const client = await pool.connect();
   try {
     await client.query(`
+      CREATE TABLE IF NOT EXISTS categories (
+          id SERIAL PRIMARY KEY,
+          nome VARCHAR(255) NOT NULL UNIQUE,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+
       CREATE TABLE IF NOT EXISTS products (
           id SERIAL PRIMARY KEY,
           titulo VARCHAR(255) NOT NULL,
@@ -24,6 +30,23 @@ async function initDB() {
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
     `);
+
+    // Seed default categories if table is empty
+    const { rowCount } = await client.query("SELECT id FROM categories LIMIT 1");
+    if (rowCount === 0) {
+      await client.query(`
+        INSERT INTO categories (nome) VALUES 
+        ('Eletrônicos'),
+        ('Roupas'),
+        ('Acessórios'),
+        ('Livros'),
+        ('Casa'),
+        ('Beleza')
+        ON CONFLICT DO NOTHING;
+      `);
+      console.log("Default categories seeded.");
+    }
+
     console.log("Database initialized.");
   } catch (err) {
     console.error("Failed to initialize database:", err);
@@ -82,6 +105,40 @@ async function startServer() {
       console.error(`Failed to fire webhook for event ${event}:`, err);
     }
   }
+
+  // === CATEGORY CRUD ENDPOINTS ===
+  app.get("/api/categories", async (req, res) => {
+    try {
+      const result = await pool.query("SELECT * FROM categories ORDER BY nome ASC");
+      res.json(result.rows);
+    } catch (err) {
+      res.status(500).json({ error: "Failed to fetch categories" });
+    }
+  });
+
+  app.post("/api/categories", async (req, res) => {
+    const { nome } = req.body;
+    if (!nome) return res.status(400).json({ error: "Nome da categoria é obrigatório" });
+    try {
+      const result = await pool.query(
+        "INSERT INTO categories (nome) VALUES ($1) RETURNING *",
+        [nome]
+      );
+      res.status(201).json(result.rows[0]);
+    } catch (err) {
+      res.status(500).json({ error: "Failed to add category" });
+    }
+  });
+
+  app.delete("/api/categories/:id", async (req, res) => {
+    const { id } = req.params;
+    try {
+      await pool.query("DELETE FROM categories WHERE id = $1", [id]);
+      res.status(204).send();
+    } catch (err) {
+      res.status(500).json({ error: "Failed to delete category" });
+    }
+  });
 
   // === PRODUCT CRUD ENDPOINTS (Connected to our PostgreSQL) ===
   app.get("/api/products", async (req, res) => {
@@ -149,6 +206,39 @@ async function startServer() {
     }
     next();
   };
+
+  app.get("/api/v1/categories", requireApiKey, async (req, res) => {
+    try {
+      const result = await pool.query("SELECT * FROM categories ORDER BY nome ASC");
+      res.json(result.rows);
+    } catch (err) {
+      res.status(500).json({ error: "Failed to fetch categories" });
+    }
+  });
+
+  app.post("/api/v1/categories", requireApiKey, async (req, res) => {
+    const { nome } = req.body;
+    if (!nome) return res.status(400).json({ error: "Nome da categoria é obrigatório" });
+    try {
+      const result = await pool.query(
+        "INSERT INTO categories (nome) VALUES ($1) RETURNING *",
+        [nome]
+      );
+      res.status(201).json(result.rows[0]);
+    } catch (err) {
+      res.status(500).json({ error: "Failed to add category" });
+    }
+  });
+
+  app.delete("/api/v1/categories/:id", requireApiKey, async (req, res) => {
+    const { id } = req.params;
+    try {
+      await pool.query("DELETE FROM categories WHERE id = $1", [id]);
+      res.status(200).json({ sucesso: true, mensagem: "Categoria deletada com sucesso" });
+    } catch (err) {
+      res.status(500).json({ error: "Failed to delete category" });
+    }
+  });
 
   app.get("/api/v1/products", requireApiKey, async (req, res) => {
     try {
